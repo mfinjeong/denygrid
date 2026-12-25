@@ -1,0 +1,12 @@
+{
+  "base_url": "http://127.0.0.1:8099",
+  "roles": {
+    "anonymous": {},
+    "alice": {"headers": {"Authorization": "Bearer alice-token"}},
+    "bob": {"headers": {"Authorization": "Bearer bob-token"}},
+    "admin": {"headers": {"Authorization": "Bearer admin-token"}}
+  },
+  "values": {"alice_order": "1", "other_user": "carol"},
+  "private": {"Gift for Mum": ["alice", "admin"]},
+  "reset": "POST /test/reset"
+}
