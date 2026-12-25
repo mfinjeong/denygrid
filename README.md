@@ -51,6 +51,24 @@ python3 ../../skills/access-grid/scripts/denygrid.py       # second terminal, sa
 
 Start the server with `--fixed` to see all 16 cells pass.
 
+## Find the endpoint that everybody forgot
+
+Give it your API description and it also lists what the grid does not cover yet. It prints a table that you can paste:
+
+```bash
+python3 denygrid.py --openapi openapi.json
+```
+
+```text
+NOT IN THE GRID: 1. Add this table to the grid and decide each cell:
+
+| Endpoint | anonymous | alice | bob | admin |
+|---|---|---|---|---|
+| `POST /test/reset` | ? | ? | ? | ? |
+```
+
+The run does not pass until the grid is complete, so nobody can add an endpoint without deciding who may call it.
+
 ## Install
 
 **As a skill for your AI agent** (needs Node.js, and picks the right folder for your agent):
@@ -108,7 +126,7 @@ Those cells are `UNCLEAR`, and the run does not pass.
 
 - It sends real writes and deletes. It refuses every host except your own computer until you name one with `--allow-host`. Only use it on a test server that you may use.
 - An API that answers 200 with an error inside, as GraphQL does, looks like a leak.
-- It proves only the endpoints in your grid, and only access. It is not a full security review.
+- It proves only the endpoints in your grid, and only access. `--openapi` finds endpoints that your API description lists, not hidden ones. It is not a full security review.
 
 ## Develop
 

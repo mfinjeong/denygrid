@@ -128,6 +128,42 @@ def parse_config(text):
     return config
 
 
+def find_missing(text, rows, base_path):
+    """List the endpoints of an OpenAPI or Swagger file (JSON) that no grid row covers."""
+    try:
+        spec = json.loads(text)
+        servers = spec.get("servers") or [{}]
+        prefix = spec.get("basePath") or urlsplit(servers[0].get("url", "")).path
+        paths = dict(spec["paths"])
+        linked = [path for path, item in paths.items() if "$ref" in item]
+        listed = [(name.upper(), prefix.rstrip("/") + path) for path, item in paths.items() for name in item]
+    except (ValueError, KeyError, TypeError, AttributeError, IndexError):
+        raise SetupError("--openapi needs an OpenAPI or Swagger file in JSON, with paths") from None
+    if linked:
+        raise SetupError(f"--openapi: {linked[0]} points to another file; bundle the file first")
+    listed = [(method, path) for method, path in listed if method in METHODS]
+    if not listed:
+        raise SetupError("--openapi: the file lists no endpoints")
+
+    def fits(template, path):
+        parts = re.split(r"\{[^{}]*\}", template)
+        return re.fullmatch("[^/]+".join(map(re.escape, parts)), path)
+
+    covered = set()
+    for row in rows:
+        path = base_path.rstrip("/") + row.path.partition("?")[0]
+        matches = [item for item in listed if item[0] == row.method and fits(item[1], path)]
+        if matches:
+            # /orders/export also fits /orders/{id}, but it only covers the template without a placeholder.
+            covered.add(min(matches, key=lambda item: ["{" in part for part in item[1].split("/")]))
+    base = base_path.rstrip("/") + "/"
+    return [
+        f"{method} {path[len(base) - 1:] if path.startswith(base) else path}"
+        for method, path in listed
+        if (method, path) not in covered
+    ]
+
+
 # --- Requests ------------------------------------------------------------------------
 
 
@@ -273,7 +309,8 @@ def doubt_denials(rows, roles, results):
 def run(rows, config, client, reset):
     roles, private = config["roles"], config["private"]
     results, notes, seen = {}, [], set()
-    requests = [(fill(row.path, config["values"]), row) for row in rows]
+    # A row that nobody has decided yet needs no values.
+    requests = [(fill(row.path, config["values"]) if set(row.cells.values()) != {"?"} else "", row) for row in rows]
     # Reads go first and refusals go before permitted calls, so that a write cannot spoil them.
     requests.sort(key=lambda item: item[1].method not in READ_ONLY)
     writes = any(row.method not in READ_ONLY for row in rows)
@@ -345,11 +382,20 @@ def show(rows, roles, results, notes):
     print("".join(f", {count} {name}" for name, count in counts.items() if count))
 
 
+def show_missing(missing, roles):
+    print(f"\nNOT IN THE GRID: {len(missing)}. Add this table to the grid and decide each cell:\n")
+    print("| Endpoint | " + " | ".join(roles) + " |")
+    print("|---" * (len(roles) + 1) + "|")
+    for endpoint in missing:
+        print(f"| `{endpoint}` |" + " ? |" * len(roles))
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", default="denygrid.json", type=Path, help="default: denygrid.json")
     parser.add_argument("--grid", default="ACCESS.md", type=Path, help="default: ACCESS.md")
     parser.add_argument("--allow-host", action="append", default=[], metavar="HOST", help="a test server that is not this computer")
+    parser.add_argument("--openapi", type=Path, metavar="FILE", help="also list the endpoints of this OpenAPI file (JSON) that the grid forgot")
     parser.add_argument("--json", action="store_true", help="print the result as JSON")
     args = parser.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
@@ -361,6 +407,9 @@ def main(argv=None):
         if strangers:
             raise SetupError(f"add these grid columns to roles in the config: {', '.join(strangers)}")
         client = Client(check_host(config["base_url"], args.allow_host))
+        missing = []
+        if args.openapi:
+            missing = find_missing(args.openapi.read_text(encoding="utf-8-sig"), rows, client.parts.path)
         reset = make_reset(config.get("reset"), client, args.config.resolve().parent)
         results, notes, unproven = run(rows, config, client, reset)
     except (SetupError, OSError, UnicodeDecodeError) as error:
@@ -372,13 +421,15 @@ def main(argv=None):
             for row in rows
             for role, wanted in row.cells.items()
         ]
-        print(json.dumps({"cells": cells, "notes": notes}, indent=2))
+        print(json.dumps({"cells": cells, "notes": notes, "missing": missing}, indent=2))
     else:
         show(rows, roles, results, notes)
+        if missing:
+            show_missing(missing, roles)
     verdicts = {result["verdict"] for result in results.values()}
     if verdicts & {"LEAK", "BLOCKED"}:
         return 1
-    return 2 if unproven or verdicts != {"ok"} else 0
+    return 2 if unproven or missing or verdicts != {"ok"} else 0
 
 
 if __name__ == "__main__":
