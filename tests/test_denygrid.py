@@ -94,6 +94,28 @@ class BuggyShop(ShopCase):
 
 
 class FixedShop(ShopCase):
+    def test_forgotten_endpoint(self):
+        spec = str(SHOP / "openapi.json")
+        code, out, _ = self.check("--openapi", spec)
+        self.assertEqual(code, 2)
+        self.assertIn("16 of 16 cells proven", out)
+        self.assertIn("NOT IN THE GRID: 1", out)
+        table = out[out.index("| Endpoint") :]
+        self.assertIn(table.strip(), (ROOT / "README.md").read_text(encoding="utf-8"))
+
+        self.grid += "\n" + table
+        code, out, _ = self.check("--openapi", spec, "--json")
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out)["missing"], [])
+        self.grid = self.grid.replace("| ? | ? | ? | ? |", "| allow | allow | allow | allow |")
+        self.assertEqual(self.check("--openapi", spec)[0], 0)
+
+    def test_undecided_row_needs_no_values(self):
+        self.grid += "| `GET /reports/{report}` | ? | ? | ? | ? | |\n"
+        code, out, _ = self.check()
+        self.assertEqual(code, 2)
+        self.assertIn("4 UNDECIDED", out)
+
     def test_passes(self):
         code, out, _ = self.check()
         self.assertEqual(code, 0, out)
@@ -275,6 +297,39 @@ class Units(unittest.TestCase):
         )
         self.assertEqual(roles, ["a", "b"])
         self.assertEqual([(row.path, row.cells) for row in rows], [("/x", {"a": "allow"}), ("/y", {"b": "deny"})])
+
+    def missing(self, paths, grid, base="", **extra):
+        rows, _ = denygrid.parse_grid("| Endpoint | a |\n|---|---|\n" + "".join(f"| {row} | deny |\n" for row in grid))
+        return denygrid.find_missing(json.dumps({"paths": paths, **extra}), rows, base)
+
+    def test_openapi_matching(self):
+        get = {"get": {}, "parameters": []}
+        paths = {"/orders/{id}": get, "/orders/export": get, "/files/{name}.json": get}
+        cases = [
+            (["GET /orders/{alice_order}"], ["GET /orders/export", "GET /files/{name}.json"]),
+            (["GET /orders/export"], ["GET /orders/{id}", "GET /files/{name}.json"]),
+            (["GET /orders/7?full=1", "GET /orders/export?page=2"], ["GET /files/{name}.json"]),
+            (["GET /files/{mine}.json", "GET /files/{mine}.pdf"], ["GET /orders/{id}", "GET /orders/export"]),
+            (["DELETE /orders/{id}", "GET /orders/1/items"], [f"GET {path}" for path in paths]),
+        ]
+        for grid, expected in cases:
+            with self.subTest(grid):
+                self.assertEqual(self.missing(paths, grid), expected)
+
+    def test_openapi_base_path(self):
+        paths = {"/a": {"get": {}}, "/b": {"get": {}}}
+        for extra in ({"servers": [{"url": "https://api.example.com/v1/"}]}, {"basePath": "/v1"}):
+            with self.subTest(extra):
+                self.assertEqual(self.missing(paths, ["GET /a"], "/v1", **extra), ["GET /b"])
+                self.assertEqual(self.missing(paths, ["GET /v1/a"], "", **extra), ["GET /v1/b"])
+        self.assertEqual(self.missing(paths, ["GET /a"], "/v1"), ["GET /a", "GET /b"])
+
+    def test_openapi_mistakes(self):
+        for text in ("openapi: 3.1.0", "[]", "{}", '{"paths": []}', '{"paths": {"/a": null}}', '{"paths": {}, "servers": "x"}'):
+            with self.subTest(text), self.assertRaises(denygrid.SetupError):
+                denygrid.find_missing(text, [], "")
+        with self.assertRaisesRegex(denygrid.SetupError, "bundle"):
+            denygrid.find_missing('{"paths": {"/a": {"$ref": "a.json"}}}', [], "")
 
     def test_hosts(self):
         for url in ("http://localhost:3000", "http://127.0.0.1", "http://[::1]:80", "https://api.localhost"):

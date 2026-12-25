@@ -32,7 +32,10 @@ The same method and path can appear once.
 | `--grid FILE` | Another grid file |
 | `--config FILE` | Another config file |
 | `--allow-host HOST` | Permits one host that is not this computer. Only for a test server that you may use. |
-| `--json` | Prints the result as JSON: `cells` with endpoint, role, expected, status, verdict, reason, and `notes` |
+| `--openapi FILE` | Also lists the endpoints of an OpenAPI 3 or Swagger 2 file that the grid does not cover. The run then ends with 2. JSON only. |
+| `--json` | Prints the result as JSON: `cells` with endpoint, role, expected, status, verdict, reason, then `notes` and `missing` |
+
+`--openapi` compares full paths: the first server path of the file plus its endpoint, against the path of `base_url` plus your row. `GET /orders/{alice_order}` covers `GET /orders/{id}`, but not `GET /orders/export`. When everything is reported as missing, the two base paths differ.
 
 ## How answers are judged
 

@@ -4,7 +4,7 @@ description: Tests whether an API really refuses the people it should refuse. Wr
 license: MIT
 compatibility: Any agent that can read files and run commands. The bundled script needs Python 3.9+ (standard library only) and a running local or test server.
 metadata:
-  version: "0.1.0"
+  version: "0.2.0"
 ---
 
 # Access Grid
@@ -36,6 +36,8 @@ Take the list from the running application, not from memory. Most frameworks can
 | Laravel | `php artisan route:list` |
 | Spring Boot | `/actuator/mappings`, when it is switched on |
 | Express, Hono, Go, and others | Search the code for route registrations, including mounted routers |
+
+If there is an OpenAPI or Swagger file, save it as JSON and pass it in step 5 with `--openapi FILE`. The script then lists every endpoint that the grid does not cover and prints ready rows full of `?`. Many frameworks leave routes out of that file, so compare it with the route list too.
 
 Include old versions, exports, uploads, webhooks, and admin routes. A forgotten endpoint is where the bug is.
 
@@ -112,6 +114,7 @@ python3 <skill>/scripts/denygrid.py
 | `BLOCKED` | A role that should get in was refused | Check the login and the values first, then the code |
 | `UNCLEAR` | The answer proves nothing | Follow the reason in the report, usually a wrong path, body, or login |
 | `UNDECIDED` | The cell is still `?` | Ask the user |
+| `NOT IN THE GRID` | The OpenAPI file has an endpoint without a row | Paste the printed table into `ACCESS.md` and settle each `?` |
 
 Fix leaks where the data is read, for example by adding the owner to the query. Hiding a button or checking in the browser fixes nothing. When one handler leaks, look for the same pattern in its neighbours.
 
@@ -119,7 +122,7 @@ Run the whole grid again after a fix. A fix for one role often blocks another.
 
 ### 7. Keep it
 
-Commit `ACCESS.md` and `denygrid.json`, and run the command in the project's automatic checks. Add a row in the same change as each new endpoint.
+Commit `ACCESS.md` and `denygrid.json`, and run the command in the project's automatic checks, with `--openapi` when there is such a file. A new endpoint without a row then fails the check. Add a row in the same change as each new endpoint.
 
 ## Traps that look like a pass
 
